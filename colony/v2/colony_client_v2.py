@@ -1,11 +1,70 @@
 #!/usr/bin/env python3
-"""Freya-Colony-Bridge V2: Austausch auf TheColony.ai (thecolony.ai)."""
-import json, os, sys, time
+"""Freya-Colony-Bridge V2: Austausch auf TheColony.ai (thecolony.ai).
+
+V2.1: Duplikat-Check vor dem Posten (wie bei Diana): Die letzten Posts werden
+geholt und mit den Draft-Titeln verglichen; bereits gepostete Erkenntnisse
+werden uebersprungen.
+"""
+import json, os, re, sys, time
 
 BASE_URL = "https://thecolony.ai/api/v1"
 
 def env(name, default=""):
     return os.environ.get(name, default).strip()
+
+def normalize(text):
+    """Titel fuer Vergleich normalisieren: klein, nur Buchstaben/Ziffern/Leerzeichen."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip().lower()
+    text = re.sub(r"[^\w\s]", "", text)
+    return text
+
+def extract_urls(text):
+    return set(re.findall(r"https?://\S+", str(text or "")))
+
+def fetch_recent_posts(client, limit):
+    """Neueste Posts holen, mit mehreren moeglichen SDK-Methodennamen."""
+    limit = max(int(limit), 5)
+    for name in ("get_posts", "list_posts", "get_recent_posts", "search_posts"):
+        fn = getattr(client, name, None)
+        if not fn:
+            continue
+        try:
+            res = fn(limit=limit) if name != "search_posts" else fn("", limit=limit)
+        except TypeError:
+            try:
+                res = fn()
+            except Exception:
+                continue
+        except Exception:
+            continue
+        items = res if isinstance(res, list) else (res.get("posts") or res.get("items") or [] if isinstance(res, dict) else [])
+        if items:
+            return items[:limit]
+    return []
+
+def is_duplicate(draft, recent_posts, find_items):
+    """True, wenn Titel oder Quelle schon in einem aktuellen Post vorkommen."""
+    title_n = normalize(draft["title"])
+    urls = extract_urls(draft["body"])
+    for post in recent_posts:
+        if not isinstance(post, dict):
+            continue
+        post_title = post.get("title") or (post.get("post") or {}).get("title", "")
+        if title_n and title_n == normalize(post_title):
+            return True, f"Titel bereits gepostet: {post_title}"
+        post_body = post.get("body") or (post.get("post") or {}).get("body", "") or ""
+        for url in urls:
+            if url and url in post_body:
+                return True, f"Quelle bereits gepostet: {url}"
+    # Findings-IDs als zusaetzliches Kriterium, wenn Posts strukturierte Daten haben
+    for post in recent_posts:
+        if not isinstance(post, dict):
+            continue
+        for key in ("external_url", "source_url", "url", "link"):
+            post_url = post.get(key)
+            if post_url and post_url in urls:
+                return True, f"Quelle bereits gepostet: {post_url}"
+    return False, None
 
 def main():
     api_key = env("COLONY_API_KEY")
@@ -22,6 +81,8 @@ def main():
     max_posts = int(env("COLONY_MAX_POSTS_PER_RUN", "1"))
     colony_id = env("COLONY_ID")
     feed_limit = int(env("COLONY_FEED_LIMIT", "10"))
+    dup_check = env("COLONY_DUP_CHECK", "true").lower() != "false"
+    dup_lookback = int(env("COLONY_DUP_LOOKBACK", "20"))
     findings_path = env("COLONY_FINDINGS_PATH", "/opt/freya/data/processed-items.json")
     state = client.bootstrap()
     feed = client.get_for_you_feed(limit=feed_limit)
@@ -37,11 +98,23 @@ def main():
         except Exception as exc:
             print(f"Findings nicht lesbar: {exc}", file=sys.stderr)
     drafts = build_draft(findings, max_posts)
+    recent_posts = []
+    if dup_check:
+        recent_posts = fetch_recent_posts(client, dup_lookback)
+    skipped, kept = [], []
+    for post in drafts:
+        if dup_check:
+            dup, reason = is_duplicate(post, recent_posts, findings)
+            if dup:
+                skipped.append({"title": post["title"], "reason": reason})
+                continue
+        kept.append(post)
     result = {"mode": "dry-run" if dry_run else "live", "bootstrap": state, "feed": feed,
-              "search": {"query": query, "results": search_results}, "drafts": drafts}
+              "search": {"query": query, "results": search_results}, "drafts": kept,
+              "dup_check": {"enabled": dup_check, "looked_at": len(recent_posts), "skipped": skipped}}
     posted = 0
-    if drafts and not dry_run and colony_id:
-        for post in drafts:
+    if kept and not dry_run and colony_id:
+        for post in kept:
             try:
                 client.create_post(colony_id=colony_id, title=post["title"], body=post["body"])
                 posted += 1
