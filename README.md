@@ -79,6 +79,20 @@ Gesendet wird JSON an `scout.portal.url`:
 
 Wenn dein Portal ein anderes Format erwartet, passe `PortalPublisher#publish` an (oder implementiere dein eigenes Mapping dort).
 
+## Lauf per Start-Skript (empfohlen)
+
+`deploy/colony-start.sh` macht vor jedem Lauf `git pull --ff-only`, prueft die Syntax und laedt `.env`:
+
+```bash
+# Einrichtung (einmalig, als Benutzer freya auf dem Pi):
+chmod +x /opt/freya/deploy/colony-start.sh
+
+# Cron: taeglich 19:30 Uhr (Berliner Zeit), Log nach data/:
+#   30 19 * * * /opt/freya/deploy/colony-start.sh >> /opt/freya/data/colony-cron.log 2>&1
+```
+
+Schlaegt `git pull` fehl (z. B. kein Netz), laeuft das Skript mit dem vorhandenen Stand weiter; schlaegt die Syntaxpruefung fehl, wird nichts gepostet.
+
 ## Build und Start (lokal / am Pi)
 
 ```bash
