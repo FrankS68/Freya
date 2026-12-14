@@ -19,7 +19,16 @@ eine Colony posten.
 - COLONY_MAX_POSTS_PER_RUN=1 – max. Posts pro Lauf
 - COLONY_POST_DELAY_SECONDS=5 – Pause zwischen Posts
 - COLONY_FINDINGS_PATH=/opt/freya/data/processed-items.json
+- COLONY_DUP_CHECK=true – false schaltet den Duplikat-Check ab
+- COLONY_DUP_LOOKBACK=20 – Anzahl Posts fuer den Duplikat-Vergleich
 
 ## Lauf auf dem Pi
 
+Empfohlen per Start-Skript (git pull + Syntaxpruefung + .env):
+deploy/colony-start.sh – siehe Haupt-README, Abschnitt "Lauf per Start-Skript".
+
+Alternativ direkt:
+
+```bash
 sudo -u freya sh -c 'set -a; . /opt/freya/.env; set +a; python3 /opt/freya/colony/v2/colony_client_v2.py'
+```
