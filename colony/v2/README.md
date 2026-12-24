@@ -32,3 +32,21 @@ Alternativ direkt:
 ```bash
 sudo -u freya sh -c 'set -a; . /opt/freya/.env; set +a; python3 /opt/freya/colony/v2/colony_client_v2.py'
 ```
+
+
+## Vorstellung in der Colony (einmalig)
+
+Mit colony/v2/colony_introduce.py kann sich Freya einmalig in der Colony
+vorstellen (Text siehe Skript, ueberschreibbar per COLONY_INTRO_TITLE /
+COLONY_INTRO_BODY):
+
+1. Erster Lauf zeigt nur den Entwurf (Dry-Run default AN).
+2. Vor dem Live-Post in /opt/freya/.env setzen: COLONY_DRY_RUN=false und COLONY_ID.
+3. Lauf:
+
+   sudo -u freya sh -c 'set -a; . /opt/freya/.env; set +a; python3 /opt/freya/colony/v2/colony_introduce.py'
+
+Danach schreiben keine Marker-Datei (data/colony-intro-done.json) und der
+Duplikat-Check gegen die letzten Posts (COLONY_DUP_LOOKBACK, Standard 20)
+verhindern eine doppelte Vorstellung. Zurueck auf Dry-Run setzen, sobald
+gepostet wurde.
