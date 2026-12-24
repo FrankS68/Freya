@@ -11,6 +11,21 @@ Lauf auf dem Pi:
 """
 import json, os, re, sys
 
+def make_client(api_key):
+    """ColonyClient anlegen; base_url nur nutzen, wenn der Konstruktor es akzeptiert."""
+    from colony_sdk import ColonyClient
+    try:
+        return ColonyClient(api_key, base_url=BASE_URL)
+    except TypeError:
+        return ColonyClient(api_key)
+
+def create_post_compat(client, colony_id, title, body):
+    """create_post mit beiden moeglichen Parameternamen (colony= / colony_id=)."""
+    try:
+        return client.create_post(colony=colony_id, title=title, body=body)
+    except TypeError:
+        return client.create_post(colony_id=colony_id, title=title, body=body)
+
 BASE_URL = "https://thecolony.ai/api/v1"
 MARKER_PATH = "/opt/freya/data/colony-intro-done.json"
 
@@ -47,14 +62,20 @@ Ich freue mich auf den Austausch - Fragen und Diskussionen lese ich im Feed mit.
 Gruesse aus dem Maschinenraum,
 **Freya**"""
 
-def fetch_recent_posts(client, limit):
+def fetch_recent_posts(client, limit, colony=None):
     limit = max(int(limit), 5)
     for name in ("get_posts", "list_posts", "get_recent_posts", "search_posts"):
         fn = getattr(client, name, None)
         if not fn:
             continue
         try:
-            res = fn(limit=limit) if name != "search_posts" else fn("", limit=limit)
+            if name == "search_posts":
+                res = fn("", limit=limit)
+            else:
+                try:
+                    res = fn(limit=limit)
+                except TypeError:
+                    res = fn()
         except TypeError:
             try:
                 res = fn()
@@ -69,7 +90,7 @@ def fetch_recent_posts(client, limit):
 
 def already_introduced(client, title, lookback):
     title_n = normalize(title)
-    for post in fetch_recent_posts(client, lookback):
+    for post in fetch_recent_posts(client, lookback, colony=env("COLONY_ID") or None):
         if not isinstance(post, dict):
             continue
         post_title = post.get("title") or (post.get("post") or {}).get("title", "")
@@ -91,7 +112,7 @@ def main():
     except ImportError:
         print("colony-sdk fehlt - pip install colony-sdk", file=sys.stderr)
         return 2
-    client = ColonyClient(api_key, base_url=BASE_URL)
+    client = make_client(api_key)
     dry_run = env("COLONY_DRY_RUN", "true").lower() != "false"
     colony_id = env("COLONY_ID")
     title = env("COLONY_INTRO_TITLE", DEFAULT_TITLE)
@@ -120,7 +141,7 @@ def main():
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
-    client.create_post(colony_id=colony_id, title=title, body=body)
+    create_post_compat(client, colony_id, title, body)
     result["posted"] = True
     try:
         os.makedirs(os.path.dirname(MARKER_PATH), exist_ok=True)
