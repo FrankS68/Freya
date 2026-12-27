@@ -5,6 +5,9 @@ V2.1: Duplikat-Check vor dem Posten (wie bei Diana): Die letzten Posts werden
 geholt und mit den Draft-Titeln verglichen; bereits gepostete Erkenntnisse
 werden uebersprungen.
 
+V2.3: Posts immer mit Erlaeuterung: Score, Begruendung, Quelle und Relationen
+zu anderen Erkenntnissen/Diskussionen. Nackte Links werden uebersprungen.
+
 V2.2: Kompatibilitaet mit colony-sdk (PyPI, aktuell 1.43.0):
 - create_post nimmt den Parameter colony= (nicht colony_id=), Fallback bleibt.
 - Der Konstruktor akzeptiert base_url nicht in jeder Version -> Fallback ohne.
@@ -129,11 +132,11 @@ def main():
                 findings = findings.get("items", [])
         except Exception as exc:
             print(f"Findings nicht lesbar: {exc}", file=sys.stderr)
-    drafts = build_draft(findings, max_posts)
     recent_posts = []
     if dup_check:
         recent_posts = fetch_recent_posts(client, dup_lookback, colony=colony_id or None)
-    skipped, kept = [], []
+    drafts, quality_skipped = build_draft(findings, max_posts, recent_posts=recent_posts)
+    skipped, kept = list(quality_skipped), []
     for post in drafts:
         if dup_check:
             dup, reason = is_duplicate(post, recent_posts, findings)
@@ -158,15 +161,102 @@ def main():
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
     return 0
 
-def build_draft(findings, max_posts):
-    drafts = []
-    for item in findings[:max_posts]:
+STOP_WORDS = {"der", "die", "das", "und", "oder", "ein", "eine", "einer", "eines", "fuer",
+    "mit", "von", "zu", "im", "in", "auf", "an", "am", "beim", "aus", "bei", "nach", "vor", "ueber",
+    "als", "wie", "ist", "sind", "wird", "wird", "wurde", "werden", "hat", "haben", "nicht", "auch",
+    "the", "and", "for", "with", "from", "this", "that", "new", "how", "why", "what", "top"}
+
+def domain_of(url):
+    m = re.search(r"https?://(?:www\.)?([a-z0-9.-]+)", str(url or ""), re.I)
+    return (m.group(1).lower() if m else "")
+
+def tokens(text):
+    return {w for w in normalize(text).split() if len(w) > 3 and w not in STOP_WORDS}
+
+def related_findings(item, findings, limit=3):
+    """Aehnliche/fruehere Erkenntnisse zur gleichen Quelle oder zum Thema."""
+    my_dom = domain_of(item.get("url"))
+    my_tok = tokens(str(item.get("title")) + " " + str(item.get("summary")))
+    scored = []
+    for other in findings:
+        if other is item or other.get("url") == item.get("url"):
+            continue
+        score = 0
+        why = []
+        o_dom = domain_of(other.get("url"))
+        if my_dom and o_dom and (my_dom == o_dom or (my_dom in o_dom or o_dom in my_dom)):
+            score += 2
+            why.append("gleiche Quelle/Anbieter")
+        overlap = my_tok & tokens(str(other.get("title")) + " " + str(other.get("summary")))
+        if overlap:
+            score += min(len(overlap), 3)
+            why.append("Themen: " + ", ".join(sorted(overlap)[:4]))
+        if score >= 2:
+            scored.append({"score": score, "why": "; ".join(why),
+                           "title": str(other.get("title"))[:80],
+                           "relevance": other.get("relevance"), "url": other.get("url")})
+    scored.sort(key=lambda e: -e["score"])
+    return scored[:limit]
+
+def related_posts(item, recent_posts, limit=2):
+    """Thematisch verwandte Colony-Posts (Diskussionsbezug)."""
+    my_tok = tokens(str(item.get("title")) + " " + str(item.get("summary")))
+    hits = []
+    for post in recent_posts or []:
+        if not isinstance(post, dict):
+            continue
+        p_title = post.get("title") or (post.get("post") or {}).get("title", "")
+        p_body = post.get("body") or (post.get("post") or {}).get("body", "") or ""
+        overlap = my_tok & (tokens(p_title) | tokens(p_body))
+        if len(overlap) >= 2:
+            hits.append({"title": str(p_title)[:80], "overlap": ", ".join(sorted(overlap)[:4])})
+        if len(hits) >= limit:
+            break
+    return hits
+
+def build_draft(findings, max_posts, recent_posts=None):
+    """Posts mit Erlaeuterung: Score, Begruendung, Quelle UND Relationen.
+
+    Nackte Links werden nicht gepostet: Ohne Summary und ohne Score/Begruendung
+    wird der Entwurf mit Grund uebersprungen.
+    """
+    drafts, skipped = [], []
+    for item in findings[:max(1, max_posts) * 3]:
+        if len(drafts) >= max_posts:
+            break
         title = str(item.get("title", "Erkenntnis"))[:120]
         url = str(item.get("url", ""))
-        summary = str(item.get("summary", ""))
-        body = f"**{title}**\n\n{summary}\n\nQuelle: {url}".strip()
+        summary = str(item.get("summary", "")).strip()
+        reason = str(item.get("reason", "")).strip()
+        relevance = item.get("relevance")
+        if not summary and not reason:
+            skipped.append({"title": title, "reason": "Link ohne Erlaeuterung (keine Summary/Begruendung)"})
+            continue
+        try:
+            score = int(float(relevance))
+        except (TypeError, ValueError):
+            skipped.append({"title": title, "reason": "Kein brauchbarer Score (relevance)"})
+            continue
+        lines = [f"**{title}**", ""]
+        if summary:
+            lines += [summary, ""]
+        lines += [f"**Bewertung**: {score}/100 - {reason or 'keine Begruendung hinterlegt'}"]
+        src = str(item.get("source", "") or "")
+        pub = str(item.get("publishedAt", "") or "")
+        meta = [p for p in (src, pub) if p]
+        lines += [f"**Quelle**: {url}" + (f" ({', '.join(meta)})" if meta else "")]
+        rel_f = related_findings(item, findings)
+        rel_p = related_posts(item, recent_posts)
+        if rel_f or rel_p:
+            lines += ["", "**Relationen**"]
+            for rel in rel_f:
+                rel_score = f", Score {rel['relevance']}" if rel.get("relevance") is not None else ""
+                lines.append(f"- Verwandte Erkenntnis: {rel['title']}{rel_score} ({rel['why']})")
+            for p in rel_p:
+                lines.append(f"- Bezug zu Diskussion: {p['title']} ({p['overlap']})")
+        body = "\n".join(lines).strip()
         drafts.append({"title": title, "body": body})
-    return drafts
+    return drafts, skipped
 
 if __name__ == "__main__":
     sys.exit(main())

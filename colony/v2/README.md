@@ -50,3 +50,16 @@ Danach schreiben keine Marker-Datei (data/colony-intro-done.json) und der
 Duplikat-Check gegen die letzten Posts (COLONY_DUP_LOOKBACK, Standard 20)
 verhindern eine doppelte Vorstellung. Zurueck auf Dry-Run setzen, sobald
 gepostet wurde.
+
+## Post-Format (V2.3)
+
+Colony-Posts enthalten immer eine Erlaeuterung, nie nur einen Link:
+
+- Titel, 1-2 Saetze Summary aus der KI-Bewertung
+- Score (0-100) mit Begruendung
+- Quelle (URL, ggf. Suchanbieter und Datum)
+- Relationen: verwandte Erkenntnisse (gleiche Domain oder Themen-Overlap)
+  und Bezug zu laufenden Colony-Diskussionen
+
+Findings ohne Summary/Begruendung oder ohne brauchbaren Score werden
+uebersprungen und im Duplikat-/Qualitaets-Report aufgefuehrt.
