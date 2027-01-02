@@ -20,6 +20,7 @@ public class ScoutProperties {
     private final Store store = new Store();
     private final Update update = new Update();
     private final LogReport logReport = new LogReport();
+    private final Discord discord = new Discord();
 
     public Schedule getSchedule() {
         return schedule;
@@ -39,6 +40,10 @@ public class ScoutProperties {
 
     public OpenAi getOpenai() {
         return openai;
+    }
+
+    public Discord getDiscord() {
+        return discord;
     }
 
     public LogReport getLogReport() {
@@ -226,6 +231,36 @@ public class ScoutProperties {
 
         public void setBaseUrl(String baseUrl) {
             this.baseUrl = baseUrl;
+        }
+    }
+
+    public static class Discord {
+        private String botToken = "";
+        private String userId = "";
+        private String apiUrl = "https://discord.com/api/v10";
+
+        public String getBotToken() {
+            return botToken;
+        }
+
+        public void setBotToken(String botToken) {
+            this.botToken = botToken;
+        }
+
+        public String getUserId() {
+            return userId;
+        }
+
+        public void setUserId(String userId) {
+            this.userId = userId;
+        }
+
+        public String getApiUrl() {
+            return apiUrl;
+        }
+
+        public void setApiUrl(String apiUrl) {
+            this.apiUrl = apiUrl;
         }
     }
 

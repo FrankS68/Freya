@@ -62,22 +62,17 @@ Vorausgesetzt `scout.portal.docs-url` ist gesetzt, macht Freya bei jedem Lauf (u
 
 ## Portal-Payload
 
-Gesendet wird JSON an `scout.portal.url`:
+Gesendet wird JSON an `scout.portal.url` (knownet: `http://spiekeroog.fritz.box:8082/api/quellen`):
 
 ```json
-{
-  "title": "…",
-  "url": "https://…",
-  "snippet": "…",
-  "summary": "1-2 Sätze aus der KI-Bewertung",
-  "relevance": 87,
-  "reason": "kurze Begründung",
-  "source": "mistral|gemini",
-  "publishedAt": "2025-07-01"
-}
+{"url": "https://…", "titel": "…"}
 ```
 
-Wenn dein Portal ein anderes Format erwartet, passe `PortalPublisher#publish` an (oder implementiere dein eigenes Mapping dort).
+Vorher holt Freya per `GET` auf dieselbe Adresse die vorhandenen Quellen und legt keine URL doppelt an. Als Erfolg zählt nur eine 2xx-Antwort. Ohne gültigen API-Key leitet knownet auf `/login` um; das ist ein Fehler, und die Quelle wird im nächsten Lauf erneut versucht.
+
+## Meldungen über Discord
+
+Sind `DISCORD_BOT_TOKEN` und `DISCORD_USER_ID` gesetzt, schickt Freya nach einem Lauf eine Direktnachricht mit neuen Quellen und Fehlern. Gibt es nichts Neues, kommt keine Nachricht. Derselbe Fehler wird erst nach einem fehlerfreien Lauf wieder gemeldet. Antworten auf Discord liest Freya nicht. Der Bot muss auf einem gemeinsamen Server mit dem Empfänger sein.
 
 ## Lauf per Start-Skript (empfohlen)
 
@@ -139,8 +134,10 @@ MISTRAL_API_KEY=...
 GEMINI_API_KEY=...
 OPENAI_API_KEY=...
 MISTRAL_LOG_LIBRARY_ID=
-PORTAL_API_URL=https://portal.example/api/entries
-PORTAL_API_TOKEN=Bearer geheim
+PORTAL_API_URL=http://spiekeroog.fritz.box:8082/api/quellen
+PORTAL_API_TOKEN="Bearer geheim"
+DISCORD_BOT_TOKEN=
+DISCORD_USER_ID=
 ```
 
 Nur einen Key setzen? Kein Problem: `scout.search.strategy: rotate` rotiert automatisch nur über die Anbieter, deren Key gesetzt ist. Weitere Anbieter werden ohne Key mit einer Warnung übersprungen.

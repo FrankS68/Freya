@@ -29,6 +29,7 @@ public class ResearchPipeline {
     private final EvaluationService evaluationService;
     private final ProcessedItemStore store;
     private final AtomicInteger runCounter = new AtomicInteger();
+    private final List<String> runErrors = new ArrayList<>();
     private List<SearchProvider> runProviders;
 
     public ResearchPipeline(ScoutProperties properties,
@@ -41,7 +42,13 @@ public class ResearchPipeline {
         this.store = store;
     }
 
+    /** Fehler bei Suche und Bewertung seit {@link #beginRun()}. */
+    public List<String> runErrors() {
+        return List.copyOf(runErrors);
+    }
+
     public void beginRun() {
+        runErrors.clear();
         List<SearchProvider> active = activeProviders();
         if (active.isEmpty()) {
             log.warn("Kein Suchanbieter aktiv (scout.search.providers={}).", properties.getSearch().getProviders());
@@ -79,6 +86,7 @@ public class ResearchPipeline {
                 }
             } catch (Exception ex) {
                 log.warn("Anbieter '{}' fehlgeschlagen fuer '{}': {}", provider.id(), topic, ex.getMessage());
+                runErrors.add("Suche mit " + provider.id() + " fehlgeschlagen: " + ex.getMessage());
             }
         }
         if (candidates.isEmpty()) {
@@ -86,6 +94,9 @@ public class ResearchPipeline {
         }
         int maxCandidates = Math.min(properties.getEvaluation().getMaxCandidates(), candidates.size());
         List<EvaluatedItem> evaluated = evaluationService.evaluateAll(candidates.subList(0, maxCandidates));
+        if (evaluated.isEmpty()) {
+            runErrors.add("Kein Treffer konnte bewertet werden.");
+        }
         log.info("{} von {} Kandidaten bewertet fuer '{}'.", evaluated.size(), candidates.size(), topic);
         return evaluated.stream()
                 .filter(item -> item.relevance() >= properties.getEvaluation().getMinScore())

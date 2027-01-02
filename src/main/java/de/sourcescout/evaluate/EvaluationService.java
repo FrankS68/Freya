@@ -22,6 +22,8 @@ public class EvaluationService {
 
     private static final String SYSTEM_PROMPT = "Du bewertest Internet-Quellen fuer ein Redaktions-Portal. "
             + "Bewerte die Relevanz und Qualitaet der Quelle auf einer Skala von 0 (irrelevant) bis 100 (sehr relevant). "
+            + "Themen-, Uebersichts-, Such- und Startseiten, Newsticker und Newsletter sind keine zitierbaren Quellen: "
+            + "hoechstens 30. Gesucht sind einzelne Artikel, Studien und Berichte. "
             + "Achte auf Serioesitaet, Aktualitaet und informativen Gehalt. Antworte AUSSCHLIESSLICH mit einem JSON-Objekt: "
             + "{\"relevance\": <0-100>, \"summary\": \"<1-2 Saetze Zusammenfassung>\", \"reason\": \"<kurze Begruendung>\"}";
 

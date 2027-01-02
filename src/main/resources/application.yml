@@ -57,6 +57,9 @@ scout:
   update:
     enabled: true
     repo: FrankS68/Freya
+  discord:
+    bot-token: ${DISCORD_BOT_TOKEN:}
+    user-id: ${DISCORD_USER_ID:}
   logreport:
     enabled: true
     library-id: ${MISTRAL_LOG_LIBRARY_ID:}

@@ -5,6 +5,7 @@ import de.sourcescout.core.EvaluatedItem;
 import de.sourcescout.core.UrlNormalizer;
 import de.sourcescout.log.MistralLogReporter;
 import de.sourcescout.log.RunLogCollector;
+import de.sourcescout.notify.DiscordReporter;
 import de.sourcescout.portal.DocsMapping;
 import de.sourcescout.portal.PortalDocsService;
 import de.sourcescout.portal.PortalPublisher;
@@ -17,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +38,7 @@ public class ScoutService {
     private final ProcessedItemStore store;
     private final MistralLogReporter logReporter;
     private final PortalTopicsService portalTopicsService;
+    private final DiscordReporter discordReporter;
 
     public ScoutService(ScoutProperties properties,
                         SelfUpdateService selfUpdateService,
@@ -45,7 +48,8 @@ public class ScoutService {
                         PortalPublisher portalPublisher,
                         ProcessedItemStore store,
                         MistralLogReporter logReporter,
-                        PortalTopicsService portalTopicsService) {
+                        PortalTopicsService portalTopicsService,
+                        DiscordReporter discordReporter) {
         this.properties = properties;
         this.selfUpdateService = selfUpdateService;
         this.pipeline = pipeline;
@@ -55,6 +59,7 @@ public class ScoutService {
         this.store = store;
         this.logReporter = logReporter;
         this.portalTopicsService = portalTopicsService;
+        this.discordReporter = discordReporter;
         RunLogCollector.attach();
     }
 
@@ -68,6 +73,8 @@ public class ScoutService {
             log.warn("Update-Pruefung fehlgeschlagen: {}", ex.getMessage());
         }
 
+        List<EvaluatedItem> published = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
         RunLogCollector.startRun();
         try {
             pipeline.beginRun();
@@ -91,13 +98,17 @@ public class ScoutService {
             List<String> topics = topicsForRun(mapping);
             log.info("Scout-Lauf gestartet: {} Thema(ta)", topics.size());
 
-            int published = 0;
             for (String topic : topics) {
                 List<EvaluatedItem> eligible = pipeline.researchAndRank(topic, seenInRun);
-                published += publish(eligible);
+                publish(eligible, published, errors);
             }
-            log.info("Scout-Lauf beendet: {} veroeffentlicht.", published);
+            log.info("Scout-Lauf beendet: {} veroeffentlicht.", published.size());
+        } catch (RuntimeException ex) {
+            errors.add("Lauf abgebrochen: " + ex.getMessage());
+            throw ex;
         } finally {
+            errors.addAll(pipeline.runErrors());
+            discordReporter.reportRun(published, errors);
             List<String> lines = RunLogCollector.snapshotAndStop();
             int keep = Math.max(10, properties.getLogReport().getTailLines());
             if (lines.size() > keep) {
@@ -134,28 +145,50 @@ public class ScoutService {
         return properties.getSearch().getTopics();
     }
 
-    private int publish(List<EvaluatedItem> eligible) {
-        int count = 0;
+    private void publish(List<EvaluatedItem> eligible, List<EvaluatedItem> published, List<String> errors) {
+        if (eligible.isEmpty()) {
+            return;
+        }
+        Set<String> known = Set.of();
+        if (portalPublisher.isConfigured()) {
+            try {
+                known = portalPublisher.fetchKnownUrls();
+            } catch (Exception ex) {
+                // nichts als verarbeitet merken: der naechste Lauf versucht es erneut
+                log.error("Quellen des Portals nicht abrufbar, nichts veroeffentlicht: {}", ex.getMessage());
+                errors.add("Quellen nicht veroeffentlicht: " + ex.getMessage());
+                return;
+            }
+        }
         for (EvaluatedItem item : eligible) {
             if (!portalPublisher.isConfigured()) {
                 log.info("Wuerde veroeffentlichen (Score {}): {} - {}", item.relevance(), item.hit().title(),
                         item.hit().url());
                 continue;
             }
+            if (known.contains(UrlNormalizer.normalize(item.hit().url()))) {
+                log.info("Schon im Portal vorhanden: {}", item.hit().url());
+                markProcessed(item);
+                continue;
+            }
             try {
                 portalPublisher.publish(item);
-                store.markProcessed(new ProcessedItem(
-                        UrlNormalizer.normalize(item.hit().url()),
-                        item.hit().title(),
-                        item.relevance(),
-                        item.hit().provider(),
-                        Instant.now()));
-                count++;
+                markProcessed(item);
+                published.add(item);
                 log.info("Veroeffentlicht (Score {}): {} - {}", item.relevance(), item.hit().title(), item.hit().url());
             } catch (Exception ex) {
                 log.error("Veroeffentlichen fehlgeschlagen fuer {}: {}", item.hit().url(), ex.getMessage());
+                errors.add("Quelle nicht veroeffentlicht: " + ex.getMessage());
             }
         }
-        return count;
+    }
+
+    private void markProcessed(EvaluatedItem item) {
+        store.markProcessed(new ProcessedItem(
+                UrlNormalizer.normalize(item.hit().url()),
+                item.hit().title(),
+                item.relevance(),
+                item.hit().provider(),
+                Instant.now()));
     }
 }
